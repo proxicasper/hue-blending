@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ActionCollection version="2" name="Scripts">
+    <Actions category="Scripts">
+        <text>Hue Blending</text>
+        <Action name="hue_blending_switch">
+            <icon></icon>
+            <text>Hue Blending</text>
+            <whatsThis></whatsThis>
+            <toolTip>Your brush blends the colours on the picture instead of painting</toolTip>
+            <iconText></iconText>
+            <activationFlags>0</activationFlags>
+            <activationConditions>0</activationConditions>
+            <shortcut>Alt+B</shortcut>
+            <isCheckable>false</isCheckable>
+            <statusTip></statusTip>
+        </Action>
+        <Action name="hue_blending_mode">
+            <icon></icon>
+            <text>Hue Blending: next mode</text>
+            <whatsThis></whatsThis>
+            <toolTip>Paint or Prismatic</toolTip>
+            <iconText></iconText>
+            <activationFlags>0</activationFlags>
+            <activationConditions>0</activationConditions>
+            <shortcut></shortcut>
+            <isCheckable>false</isCheckable>
+            <statusTip></statusTip>
+        </Action>
+        <Action name="hue_blending_layers">
+            <icon></icon>
+            <text>Hue Blending: blend across layers</text>
+            <whatsThis></whatsThis>
+            <toolTip>Pick up the colours of the other layers too</toolTip>
+            <iconText></iconText>
+            <activationFlags>0</activationFlags>
+            <activationConditions>0</activationConditions>
+            <shortcut></shortcut>
+            <isCheckable>false</isCheckable>
+            <statusTip></statusTip>
+        </Action>
+    </Actions>
+</ActionCollection>

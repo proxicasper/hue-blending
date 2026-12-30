@@ -1,0 +1,19 @@
+# Everything is ignored, except what belongs here
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/hue_blending/
+!/hue_blending.action
+!/hue_blending.desktop
+!/report/
+
+__pycache__/
+*.py[co]
+*.zip
+*.log
+*.kra
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
