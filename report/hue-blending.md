@@ -6,9 +6,9 @@ In most painting apps, blended colours don't turn out the way they do with paint
 
 **In short**
 
-1. Turn each colour into six numbers that can be averaged: how light it looks, its place in Oklab, and how much red, yellow and blue is in it.
-2. Average those six numbers. All smudging, spreading and layering happens on them, never on RGB.
-3. Turn the average back into a colour. If it holds both yellow and blue, bend it toward green. If it holds both red and blue, bend it toward purple.
+1. Turn each colour into seven numbers that can be averaged: how light it looks, its place in Oklab, and how much red, yellow, blue and purple is in it.
+2. Average those seven numbers. All smudging, spreading and layering happens on them, never on RGB.
+3. Turn the average back into a colour. If it holds both yellow and blue, bend it toward green. If it holds both red and blue, bend it toward purple. If it holds both purple and yellow, bend it toward orange.
 4. Set the lightness last, so that the blend looks right in black and white.
 
 There is no pigment data, no lookup table and no colour library. The math is about 70 lines of shader code.
@@ -28,9 +28,9 @@ Convert sRGB to linear light and then to [Oklab](https://bottosson.github.io/pos
 
 | Number | What it is |
 |---|---|
-| 1 | How light the colour looks in black and white, squared |
+| 1 | How light the colour looks in black and white |
 | 2, 3 | Oklab `a` and `b` |
-| 4, 5, 6 | How much red, yellow and blue is in it |
+| 4, 5, 6, 7 | How much red, yellow, blue and purple is in it |
 
 "How light it looks" is the cube root of luminance:
 
@@ -38,9 +38,7 @@ Convert sRGB to linear light and then to [Oklab](https://bottosson.github.io/pos
 grey = cbrt(0.2126 R + 0.7152 G + 0.0722 B)      with linear R, G, B
 ```
 
-Squaring it before averaging makes mixes slightly lighter than a plain average would. That is a matter of taste.
-
-Red, yellow and blue are smooth bumps around a hue, multiplied by the chroma:
+Red, yellow, blue and purple are smooth bumps around a hue, multiplied by the chroma:
 
 ```
 near(hue, middle, reach) = (1 - d²)²      with d = min(distance in degrees / reach, 1)
@@ -48,34 +46,36 @@ near(hue, middle, reach) = (1 - d²)²      with d = min(distance in degrees / r
 red    = chroma * near(hue,  20, 42) / 0.22
 yellow = chroma * near(hue, 100, 62) / 0.17
 blue   = chroma * near(hue, 250, 55) / 0.30
+purple = chroma * near(hue, 318, 50) / 0.25
 ```
 
-**The yellow and blue bumps must not overlap, and neither may the red and blue ones.** This matters most of all. A single colour then never holds both halves of a pair that bends, so it comes back exactly as it went in. If they overlap, colours drift just because the brush touched them.
+**The yellow and blue bumps must not overlap, and neither may red and blue, or yellow and purple.** This matters most of all. A single colour then never holds both halves of a pair that bends, so it comes back exactly as it went in. If they overlap, colours drift just because the brush touched them.
 
 ### Averaging
 
-Take a weighted average of all six numbers. With transparency, multiply them by alpha first and divide by the average alpha at the end.
+Take a weighted average of all seven numbers. With transparency, multiply them by alpha first and divide by the average alpha at the end.
 
 ### Putting it back together
 
 ```
 bend(x, y, p) = (x + y) * e^p      with e = 4xy / (x + y)²
-more_blue     = max(blue - yellow, 0) / (yellow + blue)
 
-ab += bend(yellow, blue, 1.17) * (-0.094,  0.149)                       toward green
-ab += bend(yellow, blue, 1.5)  * more_blue^3.6 * (0.208, 0.028)         the last part of the way to blue
-ab += bend(red, blue, 1.5)     * ( 0.045, -0.035)                       toward purple
+a += bend(yellow, blue, 1)   * -0.100       toward green
+b += bend(yellow, blue, 1.3) *  0.135
+ab += bend(red, blue, 1)      * (0.110, -0.070)       toward purple
+ab += bend(yellow, purple, 1) * (0.060,  0.050)       through red and orange
+light -= bend(yellow, blue, 1) * 0.06                 green is a little deeper
 ```
 
-`e` is 1 when there is as much of both and 0 when there is only one. A power above 1 makes the bend start gently, so there is no visible corner where a blend begins.
+`e` is 1 when there is as much of both and 0 when there is only one. With a power of 1 the hue turns from the first bit of the other colour on. Our first version began more gently and even pushed the last part of the way back toward blue. That hid one line and made another: next to a vivid blue the mix only got lighter, as if with white, and turned green late and suddenly.
 
-The second line is there because blue is much further from green than yellow is. With one bend alone, the colours crawl from yellow to green, hurry through teal and jump the last bit to blue. You see that as a line in the middle of the blend and another at its edge. We looked for the numbers with a small search over seven pairs of colours: it kept the sharpest corner in the way through Oklab as gentle as it could, while the middle had to stay a clear green.
+The numbers come from videos of real paint being mixed. Blue with a little yellow stays as deep as the blue while its hue turns, and gets lighter only after that. Purple and yellow don't go grey. They pass through berry, caramel and ochre.
 
 Everything else is a straight line in Oklab. Red and yellow already make orange that way. Opposites such as red and green, or orange and blue, pass close to the middle and turn brown or greyish by themselves. We didn't need a rule for them.
 
 Two steps remain:
 
-**Lightness.** Oklab's own lightness is not what you see in a greyscale version, above all for vivid colours. So take the average of the squared greys, take its root, and look for the Oklab lightness that gives exactly that grey. We start with the grey itself as the lightness and correct it by the difference, six times.
+**Lightness.** Oklab's own lightness is not what you see in a greyscale version, above all for vivid colours. So take the average of the greys, make it a little deeper for green, and look for the Oklab lightness that gives exactly that grey. We start with the grey itself as the lightness and correct it by the difference, six times.
 
 **Vividness.** Some mixes are more vivid than a screen can show. Find the limit for that hue and lightness by halving an interval ten times. Cutting off right at the limit leaves a line in the blend, so for bent mixes we approach it gently:
 
@@ -85,39 +85,47 @@ chroma = wanted / (1 + (wanted / limit)⁴)^¼
 
 Use that only in proportion to how much the colour was bent. Otherwise it dulls colours that were not mixed at all.
 
+Two more things keep lines away. Next to the bluest blue a screen has, the limit drops from one hue to the next, so we let red, green and blue go down to -0.06 when looking for it. And where one of them starts again from nothing, a hard stop at 0 shows, so we round it off, also in proportion to the bend (`soft` is 0.03 at most):
+
+```
+v = (v + sqrt(v² + soft²)) / 2
+```
+
 ### Test values
 
 Your version should give these. The columns are 0, 25, 50, 75 and 100% of the second colour.
 
 | Pair | 0 | 25 | 50 | 75 | 100 |
 |---|---|---|---|---|---|
-| Yellow + blue | `#e6d528` | `#a6c144` | `#60a65a` | `#267d89` | `#1428d2` |
-| Red + blue | `#dc1e1e` | `#b03c69` | `#883e96` | `#5a3ab5` | `#1428d2` |
-| Red + yellow | `#dc1e1e` | `#e96228` | `#ee8e2c` | `#edb32d` | `#e6d528` |
-| Red + green | `#dc1e1e` | `#c45b27` | `#a67b2e` | `#7d9535` | `#28aa3c` |
-| Red + teal | `#dc1e1e` | `#c05548` | `#a07067` | `#778584` | `#24959e` |
-| Orange + blue | `#fa8214` | `#be824f` | `#877480` | `#515bac` | `#1428d2` |
-| Purple + yellow | `#7828a0` | `#99659f` | `#b59090` | `#ceb571` | `#e6d528` |
-| Blue + white | `#1428d2` | `#507bf4` | `#8fb0ff` | `#cadaff` | `#ffffff` |
+| Yellow + blue | `#e6d528` | `#8aaf38` | `#3b8a4a` | `#116476` | `#1428d2` |
+| Red + blue | `#dc1e1e` | `#ba2775` | `#9529a1` | `#6a27bf` | `#1428d2` |
+| Red + yellow | `#dc1e1e` | `#e45d21` | `#e88824` | `#e9af26` | `#e6d528` |
+| Red + green | `#dc1e1e` | `#c35a26` | `#a57a2d` | `#7c9435` | `#28aa3c` |
+| Red + teal | `#dc1e1e` | `#c15449` | `#a16f69` | `#798386` | `#24959e` |
+| Orange + blue | `#fa8214` | `#b7754f` | `#7a687d` | `#4252a8` | `#1428d2` |
+| Purple + yellow | `#7828a0` | `#a75281` | `#cb7869` | `#e0a552` | `#e6d528` |
+| Blue + white | `#1428d2` | `#4069df` | `#7b9ced` | `#bbcef8` | `#ffffff` |
 
 For comparison, 50% of yellow and blue is `#7d7e7d` in plain RGB and `#7092a6` on a straight line in Oklab.
 
 What we checked:
 
-- A colour mixed with itself comes back unchanged, for 1,500 random colours.
-- No mix is darker or lighter in greyscale than the two colours it came from, for 1,500 random pairs at 25, 50 and 75%.
+- A colour mixed with itself comes back the same to within one step out of 255, for 1,500 random colours.
+- No mix is lighter in greyscale than the two colours it came from, for 1,500 random pairs at 25, 50 and 75%. Only mixes with yellow and blue in them can be darker: 41 of those 4,500, by 0.03 at most on a scale from 0 to 1.
 - The Python and the shader version give the same 8-bit result to within one step out of 255, for 2,048 random pairs at 25, 50 and 75%. More than 90% are exactly the same.
 
 ## The wet brush
 
 Good colours are not enough. A smudge that only averages neighbouring pixels pushes colour around, and doesn't feel like paint. This brush carries paint.
 
-It uses pictures with floating point numbers. Eight bits are too few here, because the same paint is averaged hundreds of times in one stroke. Six numbers don't fit in one picture, so there are two:
+It uses pictures with floating point numbers. Eight bits are too few here, because the same paint is averaged hundreds of times in one stroke. Seven numbers don't fit in one picture, so there are two:
 
 ```
-paint = (light², a, b, 1) * alpha
-more  = (red, yellow, blue) * alpha, and how much was laid down here
+paint = (light, a, b, 1) * alpha
+more  = (red, yellow, blue, purple) * alpha
 ```
+
+The canvas has a third one, for how much was laid down where.
 
 The brush has two such pictures of its own, 256 by 256, for the paint in its bristles. For every touch along the stroke:
 
@@ -149,7 +157,7 @@ We added a rule for each of these, and each rule caused the next problem. When y
 
 **Colours that change when nothing is mixed.** An early version turned purple and yellow greenish. A colour must only bend for the primaries it really holds.
 
-**Dark edges.** Averaging in RGB makes some blends darker than both of their colours (175 of 1,500 random pairs), which shows as a dark rim around a stroke. Oklab doesn't have that problem, but we brought it back ourselves: real opposites get darker when they mix, so we added a rule for it, and every such blend got a dark band. Now nothing darkens a mix. Its lightness aims for the average grey of its colours, as described above, also after the bend has changed the hue.
+**Dark edges.** Averaging in RGB makes some blends darker than both of their colours (175 of 1,500 random pairs), which shows as a dark rim around a stroke. Oklab doesn't have that problem, but we brought it back ourselves: real opposites get darker when they mix, so we added a rule for it, and every such blend got a dark band. Now only green gets a little deeper, evenly and by a fixed small amount. Otherwise the lightness aims for the average grey of its colours, as described above, also after the bend has changed the hue.
 
 **Judging by eye, in colour only.** Blends that looked fine in colour had dark bands in greyscale. Always look at both. Print the largest step between neighbouring pixels too, because it finds hard lines that you no longer see after an hour of tuning.
 
@@ -184,7 +192,7 @@ Skip this if you can change the code of your app. Krita gives plugins no way int
 ## What it can't do
 
 - **It is not a simulation of pigments.** It bends colours to where people expect paint to go. For real pigments, look into Kubelka-Munk and spectral mixing.
-- **It forgets when the stroke ends.** The layer only stores RGB, so a green made of yellow and blue is just green for the next stroke. An app that keeps the six numbers in its layers would not have this problem.
+- **It forgets when the stroke ends.** The layer only stores RGB, so a green made of yellow and blue is just green for the next stroke. An app that keeps the seven numbers in its layers would not have this problem.
 - **The constants are choices.** The bumps and the bends were tuned by eye and against photos of real paint. Change them if your greens should be brighter.
 - **In Krita it works on 8-bit RGB layers only.** Other layers use Krita's own smudge.
 

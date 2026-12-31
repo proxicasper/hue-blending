@@ -10,7 +10,8 @@ It does the same as PAINT in hue_blending/mixed_colours.py, which runs on the gr
 import math
 import sys
 
-TO_GREEN, TO_BLUE, TO_PURPLE = (-0.094, 0.149), (0.208, 0.028), (0.045, -0.035)
+TO_GREEN, TO_PURPLE, TO_ORANGE = (-0.100, 0.135), (0.110, -0.070), (0.060, 0.050)
+DEEPER = 0.06       # how much deeper green is, as with real paint. Without this blue looks paler before it turns green
 
 
 # -- colour spaces ----------------------------------------------------------------
@@ -56,7 +57,7 @@ def most(light, way):
     low, high = 0.0, 0.4
     for _ in range(10):
         middle = (low + high) / 2
-        if all(-0.002 < v < 1.002 for v in lab_to_linear(light, middle * way[0], middle * way[1])):
+        if all(-0.06 < v < 1.002 for v in lab_to_linear(light, middle * way[0], middle * way[1])):
             low = middle
         else:
             high = middle
@@ -70,12 +71,12 @@ def near(hue, middle, reach):
 
 
 def take_apart(rgb):
-    """A colour as six numbers that can simply be averaged."""
+    """A colour as seven numbers that can simply be averaged."""
     _light, a, b = to_lab(rgb)
     strong = math.hypot(a, b)
     hue = math.degrees(math.atan2(b, a)) if strong > 0.0001 else 0.0
-    return [grey(linear(rgb)) ** 2, a, b, strong * near(hue, 20, 42) / 0.22, strong * near(hue, 100, 62) / 0.17,
-            strong * near(hue, 250, 55) / 0.30]
+    return [grey(linear(rgb)), a, b, strong * near(hue, 20, 42) / 0.22, strong * near(hue, 100, 62) / 0.17,
+            strong * near(hue, 250, 55) / 0.30, strong * near(hue, 318, 50) / 0.25]
 
 
 def bend(one, other, gently):
@@ -85,20 +86,21 @@ def bend(one, other, gently):
 
 
 def put_together(parts):
-    value, a, b, red, yellow, blue = parts
-    green, purple = bend(yellow, blue, 1.17), bend(red, blue, 1.5)
-    last = bend(yellow, blue, 1.5) * (max(blue - yellow, 0.0) / max(yellow + blue, 0.0001)) ** 3.6
-    a += green * TO_GREEN[0] + last * TO_BLUE[0] + purple * TO_PURPLE[0]
-    b += green * TO_GREEN[1] + last * TO_BLUE[1] + purple * TO_PURPLE[1]
-    wanted, target = math.hypot(a, b), math.sqrt(max(value, 0.0))
+    value, a, b, red, yellow, blue, violet = parts
+    green, purple, orange = bend(yellow, blue, 1), bend(red, blue, 1), bend(yellow, violet, 1)
+    a += green * TO_GREEN[0] + purple * TO_PURPLE[0] + orange * TO_ORANGE[0]
+    b += bend(yellow, blue, 1.3) * TO_GREEN[1] + purple * TO_PURPLE[1] + orange * TO_ORANGE[1]
+    wanted, target = math.hypot(a, b), max(value - DEEPER * green, 0.0)
     way = (a / wanted, b / wanted) if wanted > 0.0001 else (1.0, 0.0)
-    t = min(1.0, max(0.0, (green + purple) / 0.9))
+    t = min(1.0, max(0.0, (green + purple + orange) / 0.9))
     gently, light = t * t * (3 - 2 * t), target
+    soft = 0.03 * gently
     for _ in range(6):
         limit = most(light, way)
         gentle = wanted / (1 + (wanted / max(limit, 0.0001)) ** 4) ** 0.25
         strong = min(wanted, limit) * (1 - gently) + gentle * gently
         made = lab_to_linear(light, strong * way[0], strong * way[1])
+        made = [min((v + math.sqrt(v * v + soft * soft)) / 2, 1.0) for v in made]
         light = min(1.0, max(0.0, light + target - grey(made)))
     return screen(made)
 

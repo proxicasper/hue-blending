@@ -3,7 +3,9 @@
 mixed_colours has how colours mix. The numbers it makes of a colour are kept in two pictures, multiplied by how much
 paint there is:
     paint   the first three, and how much paint there is
-    more    the other three, and in the picture itself how much was laid down here
+    more    the other four
+What is painted on has a third one:
+    fresh   how much was laid down here
 
 It all runs on the graphics card.
 """
@@ -21,26 +23,30 @@ SEEN = 60           # how light a point of a tip is, of 255, to count for its si
 BRISTLES = 256      # pixels across, of the paint in the brush
 STREAK = 1.5        # how many radii the brush goes on with the same tip, so that its bristles leave streaks
 UNEVEN = 0.1        # how far a touch lands before or after its place, in radii, so that touches leave no pattern
+# What the programs call the pictures of a painting and of a brush
+PICTURE, BRUSH = ("picture", "picture_more", "picture_fresh"), ("in_brush", "in_brush_more")
 CARRIED = 60.0      # how many radii the brush can go on over empty paper before its paint is used up
 
 # Krita keeps a pixel as blue, green, red, alpha, so .bgra turns it around.
 
-RESULTS = "layout(location = 0) out vec4 paint; layout(location = 1) out vec4 more;\n"
+IN_BRUSH = "layout(location = 0) out vec4 paint; layout(location = 1) out vec4 more;\n"
+RESULTS = IN_BRUSH + "layout(location = 2) out vec4 fresh;\n"
 
 SPLIT = RESULTS + """
 uniform sampler2D picture, own; uniform vec3 paper; uniform float has_paper; in vec2 at;
 void main() {
     vec4 c = texture(picture, at).bgra;
     if (has_paper > 0.5 && texture(own, at).a < 0.002 && all(lessThan(abs(c.rgb - paper), vec3(0.003)))) c.a = 0.0;
-    vec3 parts, others;
+    vec3 parts; vec4 others;
     take_apart(c.rgb, parts, others);
     paint = vec4(parts, 1.0) * c.a;
-    more = vec4(others * c.a, 0.0);
+    more = others * c.a;
+    fresh = vec4(0.0);
 }
 """
 
 # Bristles: the paint in the brush, a square around its middle. Paint spreads between them, and new paint comes in.
-LOAD = RESULTS + """
+LOAD = IN_BRUSH + """
 uniform sampler2D in_brush, in_brush_more, picture, picture_more;
 uniform vec2 size, centre; uniform float reach, rate, spread, loss; in vec2 at;
 void main() {
@@ -60,7 +66,7 @@ void main() {
 
 # The tip: pictures of the brush, side by side for how hard it is pressed and below each other for variety
 LAY = RESULTS + """
-uniform sampler2D in_brush, in_brush_more, picture, picture_more, tip, allowed;
+uniform sampler2D in_brush, in_brush_more, picture, picture_more, picture_fresh, tip, allowed;
 uniform vec2 size, corner_there, spare, centre, tiles, tile, turned, grown; uniform float reach, amount, between; in vec2 at;
 float seen(vec2 spot, float column) {
     if (any(greaterThan(abs(spot), vec2(1.0)))) return 0.0;
@@ -71,6 +77,7 @@ float seen(vec2 spot, float column) {
 void main() {
     vec2 here = at * spare + corner_there, away = (here - centre) / reach;
     paint = texture(picture, here / size); more = texture(picture_more, here / size);
+    fresh = texture(picture_fresh, here / size);
     if (any(greaterThan(abs(away), vec2(1.0)))) return;
     vec2 spot = vec2(dot(away, turned), dot(away, vec2(-turned.y, turned.x)));
     float shape = mix(seen(spot * grown.x, tile.x), seen(spot * grown.y, min(tile.x + 1.0, tiles.x - 1.0)), between);
@@ -78,19 +85,21 @@ void main() {
     vec4 wet = texture(in_brush, away * 0.5 + 0.5), wet_more = texture(in_brush_more, away * 0.5 + 0.5);
     float laid = covers * wet.a;
     paint = paint * (1.0 - laid) + wet * covers;
-    more = vec4(more.rgb * (1.0 - laid) + wet_more.rgb * covers, more.a + laid * (1.0 - more.a));
+    more = more * (1.0 - laid) + wet_more * covers;
+    fresh += laid * (1.0 - fresh);
 }
 """
 
 JOIN = """
-uniform sampler2D picture, picture_more, own, dry; uniform float keep, across; in vec2 at; out vec4 result;
+uniform sampler2D picture, picture_more, picture_fresh, own, dry;
+uniform float keep, across; in vec2 at; out vec4 result;
 const float SAME = 1.5 / 255.0;
 void main() {
     vec4 mixed = texture(picture, at), more = texture(picture_more, at), mine = texture(own, at);
     result = mine;
-    if (more.a < 0.002 || mixed.a < 0.002) return;
+    if (texture(picture_fresh, at).r < 0.002 || mixed.a < 0.002) return;
     float alpha = keep > 0.5 ? mine.a : min(mixed.a, 1.0);
-    vec4 made = vec4(put_together(mixed.rgb / mixed.a, more.rgb / mixed.a), alpha).bgra;
+    vec4 made = vec4(put_together(mixed.rgb / mixed.a, more / mixed.a), alpha).bgra;
     // Paint picked up from other layers only goes onto this one where the brush has changed something
     vec4 change = abs(made - texture(dry, at));
     if (across > 0.5 && max(max(change.r, change.g), max(change.b, change.a)) < SAME) return;
@@ -98,12 +107,13 @@ void main() {
 }
 """
 
-# Both results, point by point. OpenGL's own way of copying leaves out the second one on Windows.
+# All results, point by point. OpenGL's own way of copying takes only the first one on Windows.
 COPY = RESULTS + """
-uniform sampler2D picture, picture_more; uniform vec2 away; in vec2 at;
+uniform sampler2D picture, picture_more, picture_fresh; uniform vec2 away; in vec2 at;
 void main() {
     ivec2 there = ivec2(gl_FragCoord.xy) + ivec2(away);
     paint = texelFetch(picture, there, 0); more = texelFetch(picture_more, there, 0);
+    fresh = texelFetch(picture_fresh, there, 0);
 }
 """
 
@@ -131,8 +141,7 @@ class PaintCard(Card):
 
     def copy(self, onto, there, source, corner):
         """Part of a canvas onto another one. there: where it goes, corner: where it begins in the source"""
-        picture, more = source.textures()
-        self.draw(self.double, onto, {"picture": picture, "picture_more": more},
+        self.draw(self.double, onto, dict(zip(PICTURE, source.textures())),
                   {"away": (corner.x() - there.x(), corner.y() - there.y())}, there)
 
 
@@ -194,7 +203,7 @@ class WetPaint:
         self.style, self.card, self.area, self.across = style, card, QRect(0, 0, width, height), own is not None
         with card.in_use():
             size = QSize(width, height)
-            self.picture = card.canvas(size, results=2)
+            self.picture = card.canvas(size, results=len(PICTURE))
             self.shown = card.canvas(size, exact=False)
             self.dry = self.upload(QImage(pixels, width, height, width * 4, QImage.Format_RGBA8888))
             self.own = self.dry if own is None else self.upload(
@@ -223,9 +232,8 @@ class WetPaint:
         """That part as Krita wants it. keep_alpha: see-through parts stay as they were"""
         found = ctypes.create_string_buffer(part.width() * part.height() * 4)
         with self.card.in_use():
-            picture, more = self.picture.textures()
             self.card.draw(self.card.join[self.style], self.shown,
-                           {"picture": picture, "picture_more": more, "own": self.own.textureId(),
+                           {**dict(zip(PICTURE, self.picture.textures())), "own": self.own.textureId(),
                             "dry": self.dry.textureId()}, {"keep": keep_alpha, "across": self.across}, part)
             self.card.read(part.x(), part.y(), part.width(), part.height(), RGBA, BYTES, found)
         return found.raw
@@ -250,9 +258,10 @@ class WetBrush:
         self.place = None                   # where it touched last
         with card.in_use():
             size = QSize(BRISTLES, BRISTLES)
-            self.paint, self.spare = (card.canvas(size, results=2) for _ in range(2))
+            self.paint, self.spare = (card.canvas(size, results=len(BRUSH)) for _ in range(2))
             across = int(self.reach * 2) + 4
-            self.below = card.canvas(QSize(across, across), results=2)      # one touch, before it goes into the picture
+            # One touch, before it goes into the picture
+            self.below = card.canvas(QSize(across, across), results=len(PICTURE))
             self.shape = WetPaint.upload(tip.image)
 
     def dab(self, wet, dabs):
@@ -284,8 +293,7 @@ class WetBrush:
         if part.isEmpty():
             return part
         card, size = self.card, (wet.area.width(), wet.area.height())
-        picture, more = wet.picture.textures()
-        below = {"picture": picture, "picture_more": more}
+        below = dict(zip(PICTURE, wet.picture.textures()))
         where = {"size": size, "centre": centre, "reach": self.reach}
         card.draw(card.load, self.spare, {**self.in_brush(), **below},
                   {**where, "rate": pick if self.loaded else 1.0, "spread": spread / self.tip.half / 2,
@@ -304,8 +312,7 @@ class WetBrush:
         return part
 
     def in_brush(self):
-        paint, more = self.paint.textures()
-        return {"in_brush": paint, "in_brush_more": more}
+        return dict(zip(BRUSH, self.paint.textures()))
 
     def close(self):
         with self.card.in_use():
