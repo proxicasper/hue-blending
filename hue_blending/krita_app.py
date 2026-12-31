@@ -3,7 +3,7 @@ import time
 
 from krita import Krita
 from PyQt5 import sip
-from PyQt5.QtCore import Q_ARG, QEventLoop, QMetaObject, QRect, Qt, QTimer
+from PyQt5.QtCore import Q_ARG, QEventLoop, QMetaObject, QPoint, QRect, Qt, QTimer
 from PyQt5.QtGui import QColor, qAlpha
 from PyQt5.QtWidgets import QAbstractButton, QApplication, QDockWidget, QDoubleSpinBox, QMdiArea, QWidget
 
@@ -11,6 +11,8 @@ from . import diary
 
 BRUSH_TOOL = "KritaShape/KisToolBrush"
 CANVASES = ("KisOpenGLCanvas2", "KisQPainterCanvas")
+_taking_back = False
+instead = {}        # {command: something that may do it in its place, and then gives True}
 _canvas = _area = None      # the ones found last; looking through all widgets is slow
 
 
@@ -20,6 +22,8 @@ def action(name):
 
 
 def run(name):
+    if name in instead and not _taking_back and instead[name]():
+        return
     found = action(name)
     if found is not None:
         forget_deleted()
@@ -66,6 +70,20 @@ def active_node(document=None):
         if len(chosen) == 1 and chosen[0].parentNode() is not None:     # one without was just deleted
             return chosen[0]
     return document.activeNode()
+
+
+class Pan:
+    """Moves the view by parts of a pixel: Krita only takes whole ones, so what is left over is kept for the next time."""
+
+    def __init__(self):
+        self.x = self.y = 0.0
+
+    def by(self, canvas, x, y):
+        self.x, self.y = self.x + x, self.y + y
+        whole = QPoint(int(self.x), int(self.y))
+        self.x, self.y = self.x - whole.x(), self.y - whole.y()
+        if not whole.isNull():
+            canvas.pan(whole)
 
 
 def drawings_area(window):

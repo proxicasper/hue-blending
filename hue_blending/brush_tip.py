@@ -4,12 +4,11 @@ Krita gives scripts no way to its brushes. So the brush touches Krita's scratch 
 firmly from left to right, and several times below each other, because grain and chance make every touch different.
 """
 import math
-import os
 import random
 import time
 
 from krita import ManagedColor, Preset
-from PyQt5.QtCore import QEvent, QPointF, QRect, QRectF, Qt
+from PyQt5.QtCore import QEvent, QPointF, QRect, Qt
 from PyQt5.QtGui import QColor, QImage, QPainter, QRadialGradient, QTabletEvent, qGray, qRgb
 from PyQt5.QtWidgets import QApplication
 
@@ -18,6 +17,7 @@ from .brush_settings import BrushSettings
 from .drawing_pad import HIDDEN, Pad
 from .paint_mixer import Tip
 from .resources import resources
+from .tip_picture import height, shape_of
 
 PRESSURES = (0.1, 0.3, 0.5, 0.75, 1.0)
 ROWS = 4
@@ -26,7 +26,6 @@ HALF = 1.3          # from the middle of a tile to its side, in radii of the bru
 WAIT = 120          # milliseconds Krita gets to paint them
 STROKE = 12         # moves of the pen, for brushes that leave nothing behind when they only touch
 BETWEEN = 0.002     # seconds from one move to the next
-STOPS = 16          # steps in which a soft tip gets fainter
 FAINT = 0.04        # a tip that covers less than this is not worth using
 
 
@@ -107,55 +106,6 @@ def drawn(brush):
             p.restore()
     p.end()
     return image
-
-
-def shape_of(brush, across=LARGEST):
-    """The tip, white on see-through."""
-    if brush.mask is not None:
-        shape = QImage(across, across, QImage.Format_ARGB32)
-        shape.fill(Qt.transparent)
-        soft = QRadialGradient(QPointF(0, 0), across / 2)
-        fall = brush.mask.get("softness_curve") if brush.mask.get("id") == "soft" else None
-        if fall:                # it has a curve of its own for how it gets fainter from the middle to the edge
-            for step in range(STOPS + 1):
-                soft.setColorAt(step / STOPS, QColor(255, 255, 255, round(255 * min(1.0, max(0.0, height(fall, step / STOPS))))))
-        else:
-            soft.setColorAt(min(0.98, max(0.0, float(brush.mask.get("hfade", 1)))), Qt.white)
-            soft.setColorAt(1.0, QColor(255, 255, 255, 0))
-        p = QPainter(shape)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.translate(across / 2, across / 2)
-        p.scale(1.0, float(brush.mask.get("ratio", 1)))
-        p.setPen(Qt.NoPen)
-        p.setBrush(soft if brush.mask.get("type") == "circle" else QColor("white"))
-        whole = QRectF(-across / 2, -across / 2, across, across)
-        (p.drawEllipse if brush.mask.get("type") == "circle" else p.drawRect)(whole)
-        p.end()
-        return shape
-    name = brush.tip.get("filename", "")
-    found = next((tip.image() for tip in resources("brush").values() if os.path.basename(tip.filename()) == name), None)
-    if found is None or found.isNull():
-        return QImage(1, 1, QImage.Format_ARGB32)
-    paper = QImage(found.size(), QImage.Format_ARGB32)         # tips are dark on white or on nothing
-    paper.fill(Qt.white)
-    p = QPainter(paper)
-    p.drawImage(0, 0, found)
-    p.end()
-    cover = paper.convertToFormat(QImage.Format_Grayscale8)
-    cover.invertPixels()
-    white = QImage(found.size(), QImage.Format_ARGB32)
-    white.fill(Qt.white)
-    white.setAlphaChannel(cover)
-    return white.scaled(across, across, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-
-
-def height(curve, at):
-    """The value of a curve of Krita's, such as "0,0;0.5,0.2;1,1;", in between its points on a straight line."""
-    points = [tuple(float(number) for number in point.split(",")[:2]) for point in curve.split(";") if point.strip()]
-    for (x, low), (then, high) in zip(points, points[1:]):
-        if at <= then:
-            return low + (high - low) * max(0.0, at - x) / max(0.0001, then - x)
-    return points[-1][1] if points else 1.0
 
 
 def touches(tile, moves=0):

@@ -18,9 +18,9 @@ MODES = {"Paint": "Blends evenly, like real paint",
 
 
 class Panel(DockWidget):
-    def __init__(self, blender):
+    def __init__(self, blender, updates):
         super().__init__()
-        self.blender = blender
+        self.blender, self.updates = blender, updates
         self.setWindowTitle(NAME)
         self.switch = self.button("Blend with my brush", "Your brush blends the colours on the picture instead of painting")
         self.switch.clicked.connect(lambda _checked: self.press(blender.switch))
@@ -37,6 +37,9 @@ class Panel(DockWidget):
         self.layers.clicked.connect(lambda _checked: blender.switch_layers())
         self.status = QLabel()
         self.status.setWordWrap(True)
+        self.news = self.button("", "Brings new versions of this add-on from GitHub")
+        self.news.setCheckable(False)
+        self.news.clicked.connect(lambda _checked: updates.open())
         inside = QWidget()
         inside.setStyleSheet(LOOK)
         rows = QVBoxLayout(inside)
@@ -45,6 +48,7 @@ class Panel(DockWidget):
         rows.addWidget(self.layers)
         rows.addWidget(self.status)
         rows.addStretch(1)
+        rows.addWidget(self.news)
         self.setWidget(inside)
         blender.changed.connect(self.follow)
         self.follow()
@@ -67,6 +71,7 @@ class Panel(DockWidget):
             choice.setChecked(choice.text() == mixing_style())
         self.layers.setChecked(setting("blend_layers", True))
         self.status.setText(self.blender.status())
+        self.news.setText(self.updates.label())
 
     def canvasChanged(self, _canvas):
         pass

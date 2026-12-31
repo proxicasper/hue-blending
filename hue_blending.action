@@ -38,5 +38,17 @@
             <isCheckable>false</isCheckable>
             <statusTip></statusTip>
         </Action>
+        <Action name="hue_blending_updates">
+            <icon></icon>
+            <text>Hue Blending: check for updates</text>
+            <whatsThis></whatsThis>
+            <toolTip>Brings new versions of this add-on from GitHub</toolTip>
+            <iconText></iconText>
+            <activationFlags>0</activationFlags>
+            <activationConditions>0</activationConditions>
+            <shortcut></shortcut>
+            <isCheckable>false</isCheckable>
+            <statusTip></statusTip>
+        </Action>
     </Actions>
 </ActionCollection>

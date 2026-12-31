@@ -7,8 +7,9 @@ from PyQt5.QtGui import QImage, QPainter, QPainterPath, QPolygonF, QTransform
 
 from . import tool_brush
 from .brush_settings import BrushSettings
-from .brush_tip import LARGEST, shape_of
+from .brush_tip import LARGEST
 from .resources import resources
+from .tip_picture import shape_of
 
 FINE = 160          # points across, in which the edge is looked for
 SEEN = 0.05         # what is fainter than this part of the strongest place is outside, about as Krita has it

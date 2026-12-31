@@ -32,6 +32,14 @@ Show the panel with **Settings > Dockers > Hue Blending**.
 
 Size and opacity work as always, and a lower opacity blends more softly. You can change the keys under **Settings > Configure Krita > Keyboard Shortcuts > Scripts**.
 
+## New versions
+
+**Tools > Scripts > Hue Blending: check for updates** looks for a new version and installs it if you like. Restart Krita to use it. The button at the bottom of the panel does the same.
+
+After you blend for the first time, it asks whether it may look by itself, once a day. That is the only thing it ever goes online for. Nothing about you or your drawings is sent, but GitHub sees your internet address, as every website you visit does. Say no, and it only goes online when you check yourself.
+
+If you have version 1.0, please install the newer one by hand once, as 1.0 cannot look for updates yet.
+
 ## What it needs
 
 - RGB paint layers with 8 bits. On other layers your brush paints as usual, and the panel says why
