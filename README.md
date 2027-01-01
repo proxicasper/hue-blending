@@ -55,7 +55,7 @@ If you have version 1.0, please install the newer one by hand once, as 1.0 canno
 
 - RGB paint layers with 8 bits. On other layers your brush paints as usual, and the panel says why
 - A graphics card with OpenGL
-- Krita 5.3. Tested on Linux with 5.3.1 and 5.3.5, and on Windows 11 with 5.3.1. Nobody has tried it on macOS yet, so please say how it goes
+- Krita 5.3. Version 1.1 was tested on Linux with 5.3.1 and 5.3.5, and version 1.0 also on Windows 11 with 5.3.1. Nobody has tried it on macOS yet. Please say how it goes on Windows and macOS
 
 A few special brushes, such as the Distort ones, blend with a soft round tip instead of their own.
 
