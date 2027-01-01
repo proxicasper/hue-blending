@@ -3,6 +3,7 @@
 A file holds {"the English words": "the same in that language"}, with %s and %d where a name or a number goes. The words are
 only exchanged where they are shown: everywhere else in the code they are the English ones.
 """
+import builtins
 import json
 import os
 import re
@@ -41,6 +42,11 @@ def load(names=None):
             _patterns.append((re.compile("".join(
                 re.escape(part) + ("%" if slot == "%%" else "(.+?)" if slot else "")
                 for part, slot in zip(parts, [*slots, ""])), re.S), _words[english]))
+
+
+def theirs(text):
+    """One of Krita's own texts, as it shows it."""
+    return getattr(builtins, "i18n", str)(text)
 
 
 def said(text):

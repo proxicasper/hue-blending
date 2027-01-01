@@ -5,15 +5,18 @@ a strength, and the sensors it changes with (pen pressure, speed, chance ...).
 """
 import copy
 import math
+import re
 import xml.etree.ElementTree as Tree
 
 STRAIGHT = "0,0;1,1;"
+STRAY = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 ADDS = {"Scatter": "fuzzy", "h": "fuzzy", "s": "fuzzy", "v": "fuzzy", "Rotation": "drawingangle",
         "Mix": "pressure"}      # these do nothing at 0; the others do nothing at 100%
+PATTERN, GRAIN_DEPTH, DEPTH = "Texture/Pattern/", "Texture/Strength/", "Texture/Strength/Value"
 HAS = {"paintbrush": ("Size", "Opacity", "Flow", "Softness", "Ratio", "Rotation", "Scatter", "Spacing", "Darken",
-                      "Mix", "h", "s", "v"),
+                      "Mix", "h", "s", "v", "Mirror", "Rate", "Sharpness", GRAIN_DEPTH),
        "colorsmudge": ("Size", "Opacity", "SmudgeRate", "SmudgeRadius", "ColorRate", "Ratio", "Rotation", "Scatter",
-                       "Spacing", "h", "s", "v")}
+                       "Spacing", "h", "s", "v", "Mirror", "Rate", GRAIN_DEPTH)}
 LOOKS = ("Size", "Rotation", "Ratio", "Scatter", "Spacing", "Softness", "Texture/", "Mirror", "HorizontalMirror",
          "VerticalMirror", "requiredBrush")     # what the settings of a tip and its grain begin with
 ALWAYS = ("Opacity", "Flow")    # have no switch of their own
@@ -22,7 +25,6 @@ MERGED = "Merged/"     # the tip of the first one, while the brush has a tip mad
 LENT = MERGED + "SecondsGrain"  # whether that tip is made for the grain of the second one, see lent_grain
 NORMAL = "normal"               # the way that needs such a tip; Krita knows the others itself
 TIP_PARTS = ("brush_definition", "requiredBrushFile", "requiredBrushFilesList")
-PATTERN, DEPTH = "Texture/Pattern/", "Texture/Strength/Value"
 GRAIN = ("Texture/", "PressureTexture/")
 MULTIPLY, SUBTRACT, HARD_MIX_SOFTER = "0", "1", "11"        # how Krita combines a grain with the tip
 SECOND_HAS = ("Size", "Opacity", "Flow", "Ratio", "Rotation", "Scatter")        # the options Krita has for it
@@ -45,11 +47,16 @@ def lent_grain(params):
             DEPTH: "1", "Texture/Strength/UseCurve": "false"}
 
 
+def readable(xml):
+    """Without the characters that old versions of Krita left in some brushes. Krita skips them, but they are not allowed."""
+    return STRAY.sub("", xml if isinstance(xml, str) else xml.decode("utf-8", "replace"))
+
+
 class BrushSettings:
     where = ""                  # what the names of its params begin with
 
     def __init__(self, xml):
-        self.tree = Tree.fromstring(xml)
+        self.tree = Tree.fromstring(readable(xml))
         self.engine = self.tree.get("paintopid")
         self.params = {node.get("name"): node for node in self.tree.iter("param")}
         self.read_tip()
@@ -116,13 +123,24 @@ class BrushSettings:
         # UseCurve is on unless the brush says otherwise
         if not in_use or self.text(option + "UseCurve", "true") == "false":
             return {}
+        nodes, shared = self.sensor_nodes(option), self.shared_curve(option)
+        return {sensor: shared or node.findtext("curve") or STRAIGHT for sensor, node in nodes.items()} or {
+            "pressure": STRAIGHT}
+
+    def sensor_nodes(self, option):
+        """{sensor: all that Krita keeps about it}"""
         text = self.text(option + "Sensor").replace("<!DOCTYPE params>", "").strip()
         if not text:
-            return {"pressure": STRAIGHT}
+            return {}
         root = Tree.fromstring(text)
         nodes = root.findall("ChildSensor") if root.get("id") == "sensorslist" else [root]
-        return {node.get("id"): (node.findtext("curve") or STRAIGHT) for node in nodes}
+        return {node.get("id"): node for node in nodes}
 
+    def shared_curve(self, option):
+        """The one curve for everything it changes with, if it has that."""
+        return self.text(option + "commonCurve") if self.text(option + "UseSameCurve", "true") == "true" else ""
+
+    # -- switches of their own -------------------------------------------------------
     # -- the tip --------------------------------------------------------------------
     def is_spaced_by_krita(self):
         return self.tip.get("useAutoSpacing") == "1"

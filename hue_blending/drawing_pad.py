@@ -117,12 +117,16 @@ class Pad(QWidget):
             self.line = None
         return what == "press"
 
-    def sample(self, middle=0.16, deep=0.07, way=lambda part: math.sin(2 * math.pi * part)):
-        """A wave that is pressed softly at both ends. way: how high it is there, from -1 to 1"""
+    def sample(self, middle=0.16, deep=0.07, way=lambda part: math.sin(2 * math.pi * part),
+               held=lambda pressure: (pressure, 0, 0, 0.0), stamp=False):
+        """A wave that is pressed softly at both ends. way: how high it is there, from -1 to 1
+        held: how the pen is held at that pressure, stamp: only one print in the middle"""
         wide, high = self.width(), self.height()
+        if stamp:
+            return [(QPointF(HIDDEN + wide / 2, HIDDEN + high * middle), *held(1.0))] * 2      # one alone leaves nothing
         return [(QPointF(HIDDEN + wide * (0.14 + 0.72 * i / STEPS),
                          HIDDEN + high * (middle - deep * way(i / STEPS))),
-                 max(0.03, math.sin(i / STEPS * math.pi)), 0, 0, 0.0) for i in range(STEPS + 1)]
+                 *held(max(0.03, math.sin(i / STEPS * math.pi)))) for i in range(STEPS + 1)]
 
     def paint_again(self, **where):
         if self.pad is None or self.line is not None:

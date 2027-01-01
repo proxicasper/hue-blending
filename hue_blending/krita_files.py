@@ -14,18 +14,19 @@ FILES = """SELECT resources.name, resource_types.name, versioned_resources.filen
     JOIN resources ON resources.id = versioned_resources.resource_id
     JOIN resource_types ON resource_types.id = resources.resource_type_id
     JOIN storages ON storages.id = versioned_resources.storage_id
-    WHERE resource_types.name IN ('paintoppresets', 'brushes', 'patterns') ORDER BY versioned_resources.version DESC"""
+    WHERE resource_types.name IN ('paintoppresets', 'brushes', 'patterns') ORDER BY resources.status DESC, versioned_resources.version DESC"""
 ONE = """SELECT versioned_resources.filename, storages.location FROM versioned_resources
     JOIN resources ON resources.id = versioned_resources.resource_id
     JOIN resource_types ON resource_types.id = resources.resource_type_id
     JOIN storages ON storages.id = versioned_resources.storage_id
     WHERE resource_types.name = ? AND ? IN (versioned_resources.filename, resources.name)
-    ORDER BY versioned_resources.version DESC"""
+    ORDER BY resources.status DESC, versioned_resources.version DESC"""
 GREYS = {1: QImage.Format_Grayscale8, 3: QImage.Format_RGB888, 4: QImage.Format_RGBA8888}      # by bytes for each dot
 
 
 def files():
-    """Every brush, tip and pattern Krita knows: [(name, kind, file name, md5, bundle)], newest first."""
+    """Every brush, tip and pattern Krita knows: [(name, kind, file name, md5, bundle)], newest first, with
+    those that were deleted behind all others."""
     return ask(FILES) or []
 
 

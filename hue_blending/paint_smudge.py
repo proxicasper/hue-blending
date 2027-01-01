@@ -16,11 +16,12 @@ import time
 from krita import Krita, Preset
 from PyQt5 import sip
 from PyQt5.QtCore import QByteArray, QEvent, QPointF, QRect, Qt, QTimer
+from PyQt5.QtGui import QColor
 
 from . import brush_tip, diary, krita_app, tip_shape, tool_brush
 from .brush_settings import BrushSettings
 from .mixed_colours import STYLES
-from .outline import Outline
+from .outline import Outline, against, around
 from .paint_mixer import PaintCard, WetBrush, WetPaint
 from .resources import resources
 from .settings import keep, setting
@@ -46,6 +47,7 @@ MOVE = (QEvent.TabletMove, QEvent.MouseMove)
 LIFT = (QEvent.TabletRelease, QEvent.MouseButtonRelease)
 OUTLINE = "ShowOutlineWhilePainting"      # settings of Krita's: this one,
 STYLES_OF_OUTLINE = {"newOutlineStyle": "1", "eraserOutlineStyle": "1"}      # and its kinds, with what they are at first
+LINE, MAGENTA = "cursorMaincColor", "255,0,255"      # the colour of its own, and what that is at first
 MIRRORS = ("hmirror_action", "vmirror_action")
 
 
@@ -90,6 +92,7 @@ class PaintSmudge:
         self.tips, self.wanted = {}, None       # {(brush, about its size): (its tip, its outline)}, and which was wanted last time
         self.learning = False
         self.outline, self.shape = None, tip_shape.ROUND      # ours, while Krita has another brush in hand
+        self.line = None            # the colour that Krita mixes its outline with
         self.styles = {}            # Krita's kinds of outline, while it may not show any
         self.carrier, self.settled = None, ""      # Krita's brush, and its settings when it is not ours
         self.rest = QTimer()
@@ -218,8 +221,10 @@ class PaintSmudge:
         if self.outlined():
             tip, view = self.stroke.brush.tip, krita_app.view()
             across = 2 * self.stroke.radius * view.canvas().zoomLevel() / canvas.devicePixelRatioF()
-            self.outline.put(self.shape, spot.toPoint(), across * tip.reach(pressure) / tip.reach(1.0),
-                             math.degrees(self.stroke.way) if tip.follows else 0.0)
+            across *= tip.reach(pressure) / tip.reach(1.0)
+            below = self.stroke.colours_at(around(spot, across))
+            self.outline.put(self.shape, spot.toPoint(), across, math.degrees(self.stroke.way) if tip.follows else 0.0,
+                             below and [against(colour, self.line) for colour in below])
 
     def outlined(self):
         return self.outline is not None and not sip.isdeleted(self.outline)
@@ -228,7 +233,7 @@ class PaintSmudge:
         """Ours on that canvas instead of Krita's, if that shows one."""
         krita = Krita.instance()
         if self.outline is None and krita_app.brush_shown() and krita.readSetting("", OUTLINE, "true") == "true":
-            self.outline = Outline(canvas)
+            self.outline, self.line = Outline(canvas), QColor(*map(int, krita.readSetting("", LINE, MAGENTA).split(",")[:3]))
             krita.writeSetting("", OUTLINE, "false")
 
     def hush(self):
@@ -303,9 +308,9 @@ class Stroke:
         self.card, self.style, self.opacity = card, mixing_style(), opacity
         self.document = view.document()
         self.node, self.selection = krita_app.active_node(self.document), self.document.selection()
+        self.plain = (self.document.colorModel(), self.document.colorDepth()) == ("RGBA", "U8")
         self.across = (setting("blend_layers", True) and self.node.opacity() == 255
-                       and self.node.blendingMode() == "normal"
-                       and (self.document.colorModel(), self.document.colorDepth()) == ("RGBA", "U8"))
+                       and self.node.blendingMode() == "normal" and self.plain)
         paper = krita_app.background_colour(self.document) if self.across else None
         self.paper = (paper.redF(), paper.greenF(), paper.blueF()) if paper is not None else None
         self.keep_alpha = self.node.alphaLocked() or view.globalAlphaLock()
@@ -319,6 +324,16 @@ class Stroke:
         self.brush = WetBrush(card, tip, self.radius)
         self.pressure, self.way = None, 0.0     # at the last touch, and where it went, in radians
         self.next_write = 0.0
+
+    def colours_at(self, spots):
+        """What one sees at those places of the canvas, or None if that cannot be told."""
+        if not self.plain:
+            return None
+        found = []
+        for spot in map(self.to_picture.map, spots):
+            blue, green, red, _solid = bytes(self.document.pixelData(int(spot.x()), int(spot.y()), 1, 1))
+            found.append(QColor(red, green, blue))
+        return found
 
     def to(self, spot, pressure):
         spot = self.to_picture.map(QPointF(spot))

@@ -4,9 +4,11 @@ Blend any colours in Krita like paint, with any brush you like. Yellow and blue 
 
 ![Eight colour pairs, blended as plain RGB, in Oklab and with Hue Blending](report/hue-blending.png)
 
-- **Paint** blends evenly, like wet paint. Opposite colours, such as red and green, meet in brown or grey
+- **Paint** blends like wet paint. Dark colours overpower light ones: a little blue turns yellow green, but a little yellow hardly changes blue. Opposite colours, such as red and green, meet in brown or grey
+- Go in circles or back and forth, and the paint mixes into one even colour
 - **Prismatic** passes through the hues in between, like a rainbow
 - It uses the shape of the brush you chose
+- It all runs on your graphics card
 - It works on one layer, or picks up colours from all of them
 - Every stroke is one undo step
 
@@ -31,6 +33,15 @@ Show the panel with **Settings > Dockers > Hue Blending**.
 | **Blend across layers** | Also picks up the colours of the other layers, and paints them on the one you are on |
 
 Size and opacity work as always, and a lower opacity blends more softly. You can change the keys under **Settings > Configure Krita > Keyboard Shortcuts > Scripts**.
+
+## New in 1.1
+
+- **Paint** mode has new colours: clean blues and teals between blue and green, cleaner purples, and purple and yellow go through red and orange
+- Dark colours overpower light ones, as with real paint
+- Going in circles mixes the paint into one even colour. Keep the pen down while you do
+- Going over the same place again no longer turns yellow and blue grey
+- A mix is never darker than the darkest colour in it
+- It can look for new versions and install them, see below
 
 ## New versions
 

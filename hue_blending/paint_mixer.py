@@ -1,11 +1,11 @@
 """A wet brush: it picks up paint, mixes it in its bristles and lays it down again. Blue and yellow make green.
 
-mixed_colours has how colours mix. The numbers it makes of a colour are kept in two pictures, multiplied by how much
-paint there is:
+mixed_colours has how colours mix. The numbers it makes of a colour are kept in three pictures, multiplied by how much
+that colour counts, which is how much paint there is times its strength:
     paint   the first three, and how much paint there is
-    more    the other four
-What is painted on has a third one:
-    fresh   how much was laid down here
+    more    the next four
+    extra   the eighth one, in what is painted on how much this place was worked, the ninth one, and how much
+            they all count
 
 It all runs on the graphics card.
 """
@@ -24,50 +24,62 @@ BRISTLES = 256      # pixels across, of the paint in the brush
 STREAK = 1.5        # how many radii the brush goes on with the same tip, so that its bristles leave streaks
 UNEVEN = 0.1        # how far a touch lands before or after its place, in radii, so that touches leave no pattern
 # What the programs call the pictures of a painting and of a brush
-PICTURE, BRUSH = ("picture", "picture_more", "picture_fresh"), ("in_brush", "in_brush_more")
+PICTURE, BRUSH = (tuple(name + part for part in ("", "_more", "_extra")) for name in ("picture", "in_brush"))
+WORKS = 0.02        # how far the paint at a place is worked by a touch. A stroke across it comes to about a quarter
+HELD = {"Paint": 0.06}      # how much of its usual paint the brush still picks up where it is well worked, if that is less
 CARRIED = 60.0      # how many radii the brush can go on over empty paper before its paint is used up
 
 # Krita keeps a pixel as blue, green, red, alpha, so .bgra turns it around.
 
-IN_BRUSH = "layout(location = 0) out vec4 paint; layout(location = 1) out vec4 more;\n"
-RESULTS = IN_BRUSH + "layout(location = 2) out vec4 fresh;\n"
+RESULTS = """layout(location = 0) out vec4 paint; layout(location = 1) out vec4 more;
+layout(location = 2) out vec4 extra;
+"""
 
 SPLIT = RESULTS + """
 uniform sampler2D picture, own; uniform vec3 paper; uniform float has_paper; in vec2 at;
 void main() {
     vec4 c = texture(picture, at).bgra;
     if (has_paper > 0.5 && texture(own, at).a < 0.002 && all(lessThan(abs(c.rgb - paper), vec3(0.003)))) c.a = 0.0;
-    vec3 parts; vec4 others;
-    take_apart(c.rgb, parts, others);
-    paint = vec4(parts, 1.0) * c.a;
-    more = others * c.a;
-    fresh = vec4(0.0);
+    vec3 parts; vec4 others; float eighth, ninth;
+    take_apart(c.rgb, parts, others, eighth, ninth);
+    float counts = c.a * strength(c.rgb);
+    paint = vec4(parts * counts, c.a);
+    more = others * counts;
+    extra = vec4(eighth, 0.0, ninth, 1.0) * counts;
 }
 """
 
 # Bristles: the paint in the brush, a square around its middle. Paint spreads between them, and new paint comes in.
-LOAD = IN_BRUSH + """
-uniform sampler2D in_brush, in_brush_more, picture, picture_more;
-uniform vec2 size, centre; uniform float reach, rate, spread, loss; in vec2 at;
-void main() {
-    vec4 had = vec4(0.0), had_more = vec4(0.0);
+# Where a stroke has been before, the brush holds on to what it has. So going in circles stirs everything into one colour,
+# as with real paint. Its middle tells, because its sides may be over paint that was not touched yet.
+LOAD = RESULTS + """
+uniform sampler2D in_brush, in_brush_more, in_brush_extra, picture, picture_more, picture_extra;
+uniform vec2 size, centre; uniform float reach, picks, held, spread, loss; in vec2 at;
+vec4 had(sampler2D brush) {
+    vec4 around = vec4(0.0);
     for (int i = 0; i < 8; i++) {
         float a = 0.7853982 * float(i);
-        vec2 there = at + spread * (i % 2 == 0 ? 1.0 : 0.6) * vec2(cos(a), sin(a));
-        had += texture(in_brush, there); had_more += texture(in_brush_more, there);
+        around += texture(brush, at + spread * (i % 2 == 0 ? 1.0 : 0.6) * vec2(cos(a), sin(a)));
     }
-    had = mix(texture(in_brush, at), had / 8.0, 0.8); had_more = mix(texture(in_brush_more, at), had_more / 8.0, 0.8);
+    return mix(texture(brush, at), around / 8.0, 0.8);
+}
+void main() {
     vec2 here = (centre + (at * 2.0 - 1.0) * reach) / size;
-    vec4 below = texture(picture, here), below_more = texture(picture_more, here);
+    vec4 below = texture(picture, here);
+    float stirred = smoothstep(0.12, 0.38, texture(picture_extra, centre / size).y);
+    float rate = picks * mix(1.0, held, stirred);
     float stays = (1.0 - rate * below.a) * (1.0 - loss * (1.0 - below.a));
-    paint = had * stays + below * rate; more = had_more * stays + below_more * rate;
+    paint = had(in_brush) * stays + below * rate;
+    more = had(in_brush_more) * stays + texture(picture_more, here) * rate;
+    extra = had(in_brush_extra) * stays + texture(picture_extra, here) * rate;
 }
 """
 
 # The tip: pictures of the brush, side by side for how hard it is pressed and below each other for variety
 LAY = RESULTS + """
-uniform sampler2D in_brush, in_brush_more, picture, picture_more, picture_fresh, tip, allowed;
-uniform vec2 size, corner_there, spare, centre, tiles, tile, turned, grown; uniform float reach, amount, between; in vec2 at;
+uniform sampler2D in_brush, in_brush_more, in_brush_extra, picture, picture_more, picture_extra, tip, allowed;
+uniform vec2 size, corner_there, spare, centre, tiles, tile, turned, grown;
+uniform float reach, amount, works, between; in vec2 at;
 float seen(vec2 spot, float column) {
     if (any(greaterThan(abs(spot), vec2(1.0)))) return 0.0;
     spot = spot * 0.5 + 0.5;
@@ -77,29 +89,33 @@ float seen(vec2 spot, float column) {
 void main() {
     vec2 here = at * spare + corner_there, away = (here - centre) / reach;
     paint = texture(picture, here / size); more = texture(picture_more, here / size);
-    fresh = texture(picture_fresh, here / size);
+    extra = texture(picture_extra, here / size);
     if (any(greaterThan(abs(away), vec2(1.0)))) return;
     vec2 spot = vec2(dot(away, turned), dot(away, vec2(-turned.y, turned.x)));
     float shape = mix(seen(spot * grown.x, tile.x), seen(spot * grown.y, min(tile.x + 1.0, tiles.x - 1.0)), between);
     float covers = shape * amount * texture(allowed, here / size).r;
-    vec4 wet = texture(in_brush, away * 0.5 + 0.5), wet_more = texture(in_brush_more, away * 0.5 + 0.5);
-    float laid = covers * wet.a;
+    vec2 bristle = away * 0.5 + 0.5;
+    vec4 wet = texture(in_brush, bristle);
+    float laid = covers * wet.a, worked = extra.y;
     paint = paint * (1.0 - laid) + wet * covers;
-    more = more * (1.0 - laid) + wet_more * covers;
-    fresh += laid * (1.0 - fresh);
+    more = more * (1.0 - laid) + texture(in_brush_more, bristle) * covers;
+    extra = extra * (1.0 - laid) + texture(in_brush_extra, bristle) * covers;
+    extra.y = worked + works * laid * (1.0 - worked);
 }
 """
 
 JOIN = """
-uniform sampler2D picture, picture_more, picture_fresh, own, dry;
+uniform sampler2D picture, picture_more, picture_extra, own, dry;
 uniform float keep, across; in vec2 at; out vec4 result;
 const float SAME = 1.5 / 255.0;
 void main() {
-    vec4 mixed = texture(picture, at), more = texture(picture_more, at), mine = texture(own, at);
+    vec4 mixed = texture(picture, at), more = texture(picture_more, at), extra = texture(picture_extra, at);
+    vec4 mine = texture(own, at);
     result = mine;
-    if (texture(picture_fresh, at).r < 0.002 || mixed.a < 0.002) return;
+    if (extra.y < 0.00006 || mixed.a < 0.002) return;
     float alpha = keep > 0.5 ? mine.a : min(mixed.a, 1.0);
-    vec4 made = vec4(put_together(mixed.rgb / mixed.a, more / mixed.a), alpha).bgra;
+    float counts = extra.w;
+    vec4 made = vec4(put_together(mixed.rgb / counts, more / counts, extra.x / counts, extra.z / counts), alpha).bgra;
     // Paint picked up from other layers only goes onto this one where the brush has changed something
     vec4 change = abs(made - texture(dry, at));
     if (across > 0.5 && max(max(change.r, change.g), max(change.b, change.a)) < SAME) return;
@@ -109,11 +125,11 @@ void main() {
 
 # All results, point by point. OpenGL's own way of copying takes only the first one on Windows.
 COPY = RESULTS + """
-uniform sampler2D picture, picture_more, picture_fresh; uniform vec2 away; in vec2 at;
+uniform sampler2D picture, picture_more, picture_extra; uniform vec2 away; in vec2 at;
 void main() {
     ivec2 there = ivec2(gl_FragCoord.xy) + ivec2(away);
     paint = texelFetch(picture, there, 0); more = texelFetch(picture_more, there, 0);
-    fresh = texelFetch(picture_fresh, there, 0);
+    extra = texelFetch(picture_extra, there, 0);
 }
 """
 
@@ -296,8 +312,8 @@ class WetBrush:
         below = dict(zip(PICTURE, wet.picture.textures()))
         where = {"size": size, "centre": centre, "reach": self.reach}
         card.draw(card.load, self.spare, {**self.in_brush(), **below},
-                  {**where, "rate": pick if self.loaded else 1.0, "spread": spread / self.tip.half / 2,
-                   "loss": lay / CARRIED}, QRect(0, 0, BRISTLES, BRISTLES))
+                  {**where, "picks": pick if self.loaded else 1.0, "held": HELD.get(wet.style, 1.0),
+                   "spread": spread / self.tip.half / 2, "loss": lay / CARRIED}, QRect(0, 0, BRISTLES, BRISTLES))
         self.paint, self.spare, self.loaded = self.spare, self.paint, True
         column, between = self.tip.column(pressure)
         turned = (math.cos(way), math.sin(way)) if self.tip.follows else (1.0, 0.0)
@@ -307,7 +323,8 @@ class WetBrush:
                   {**where, "corner_there": (part.x(), part.y()), "spare": (self.below.width(), self.below.height()),
                    "tiles": (len(self.tip.pressures), self.tip.rows), "turned": turned, "between": between,
                    "grown": self.tip.grown(pressure),
-                   "tile": (column, self.row), "amount": lay}, there)
+                   "tile": (column, self.row), "amount": lay,
+                   "works": -math.log(1.0 - lay) / max(lay, 0.001) * WORKS}, there)
         card.copy(wet.picture, part, self.below, there)
         return part
 

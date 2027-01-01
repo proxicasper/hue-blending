@@ -25,7 +25,7 @@ def run(name):
     if name in instead and not _taking_back and instead[name]():
         return
     found = action(name)
-    if found is not None:
+    if found is not None and (name != "edit_undo" or found.isEnabled()):        # Qt would run it all the same
         forget_deleted()
         diary.note("run", name)
         found.trigger()
@@ -113,9 +113,14 @@ def is_pinned(node):
     return bool(shapes) and not any(shape.type() for shape in shapes)
 
 
+def is_selected_area(node):
+    """Krita keeps what is selected as a mask beside the layers, and does not list it either."""
+    return node.type() == "selectionmask" and node.parentNode().parentNode() is None
+
+
 def layers_in(parent):
     """The layers in a group or in document.rootNode(), the lowest first, as Krita's own list has them."""
-    return [node for node in parent.childNodes() if not is_pinned(node)]
+    return [node for node in parent.childNodes() if not is_pinned(node) and not is_selected_area(node)]
 
 
 def background_colour(document):
