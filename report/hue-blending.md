@@ -160,6 +160,8 @@ The brush has three such pictures of its own, 256 by 256, for the paint in its b
 
 **Stirring.** In the second step the brush also marks how far the paint at a place has been worked. Once its middle is over paint that was worked well, it picks up only a small part of what it would otherwise (6%), and goes on with what it holds. So going in circles or back and forth stirs everything into one even colour in about three turns, as it does with real paint. Without this, the brush gave its paint away and took new paint as fast as it moved, and the two halves of a circle still had different colours after twelve turns. Ask the middle of the brush and not every bristle, or the outer ones keep fetching fresh paint from beside the circle.
 
+**All of it stays in the memory of the graphics card (VRAM).** The pictures are textures with 16-bit floating point numbers, and every step is a small shader that draws from one into another. Only the finished pixels go back to the app. Stirring needs no extra memory, as it uses a place in `extra` that was free. The three pictures take 24 bytes per pixel, so we don't keep the whole painting in them, only a square around the brush: 768 pixels across (14 MB) for small brushes, and up to 4096 (about 400 MB) for the largest ones. The paint in the bristles takes 3 MB.
+
 When you show or save the result, turn the numbers back into colours, but **only where the brush has touched**. Everything else keeps its original pixels.
 
 Our values, per radius that the brush moves:
