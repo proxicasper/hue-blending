@@ -177,7 +177,7 @@ Our values, per radius that the brush moves:
 | Worked by one touch | `0.16 * distance * force` |
 | Stirring begins and is complete | when 12% and 38% are worked |
 
-With `exp`, a stroke looks the same however many touches it is cut into. Keep the same tip for about 1.5 radii before changing it, or the streaks of the bristles disappear. Shift each touch a little along the stroke at random (we use up to 0.1 radius), or evenly spaced touches leave a saw-tooth pattern along the edges.
+With `exp`, a stroke looks nearly the same however many touches it is cut into. Keep the same tip for about 1.5 radii before changing it, or the streaks of the bristles disappear. Shift each touch a little along the stroke at random (we use up to 0.1 radius), or evenly spaced touches leave a saw-tooth pattern along the edges.
 
 ### One stroke, step by step
 
@@ -286,7 +286,7 @@ Most of these are mistakes that we made ourselves. Each can be tested without lo
 | 1,000 steps from one colour to another | No sudden jump. Ours are 3 steps out of 255 or less |
 | 14 strokes over the same edge, each starting from the saved picture | Green and teal are still there, without a grey band |
 | Three circles over an edge, without lifting the pen | Nearly one colour all the way around |
-| The same stroke cut into more touches | Looks the same |
+| The same stroke cut into twice as many touches | Looks nearly the same. Ours differ by 1 or 2 steps out of 255 on average |
 | A stroke over half transparent paint | The edges don't get darker or lighter |
 | A stroke inside a selection | Not one pixel changes outside it |
 | Another tool chosen in the middle of a stroke | Each tool keeps its own brush |
