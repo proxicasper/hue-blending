@@ -70,9 +70,9 @@ Do you make a drawing or painting app? **Please take the colour math and build i
 It is free for any app, paid and closed ones too. You don't have to ask, pay or give credit.
 
 - [hue_blending.py](report/hue_blending.py) is the colour math in plain Python, ready to copy or translate
-- [The report](report/hue-blending.md) explains the whole method: the math, the wet brush, values to test your version with, and what went wrong along the way
+- [The report](report/hue-blending.md) explains the whole method: the math, the wet brush step by step, a checklist to test your version with, which number changes what, and what went wrong along the way
 
-Both the file and the formulas and values in the report are under the MIT No Attribution license. The code of the Krita add-on is under the GPL, so start from the two above if your app is not.
+Both the file and the formulas, values and step by step description in the report are under the MIT No Attribution license. The code of the Krita add-on is under the GPL, so start from the two above if your app is not.
 
 ## Made by
 
@@ -85,7 +85,7 @@ Thanks to Björn Ottosson for [Oklab](https://bottosson.github.io/posts/oklab/).
 | | |
 |---|---|
 | The add-on | [GNU General Public License, version 3](LICENSE). If you share your own version, share its code under the same license |
-| The colour math, [hue_blending.py](report/hue_blending.py) and the formulas and values in the report | MIT No Attribution: do what you like with it |
-| The text and picture of the report | [Creative Commons Attribution-ShareAlike 4.0](report/LICENSE), and you don't have to credit anyone |
+| The colour math, [hue_blending.py](report/hue_blending.py) and the formulas, values and step by step description in the report | MIT No Attribution: do what you like with it |
+| The text and pictures of the report | [Creative Commons Attribution-ShareAlike 4.0](report/LICENSE), and you don't have to credit anyone |
 
 Copyright (C) 2026 proxicasper

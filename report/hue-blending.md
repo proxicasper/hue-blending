@@ -13,6 +13,8 @@ In most painting apps, blended colours don't turn out the way they do with paint
 
 There is no pigment data and no colour library. The math is about 100 lines of shader code, with two short tables of numbers for green.
 
+Building it yourself? Go to [one stroke, step by step](#one-stroke-step-by-step), [check your version](#check-your-version) and [which number changes what](#which-number-changes-what).
+
 - [hue_blending.py](hue_blending.py): the colour math in plain Python, to read, run and compare with your own version
 - [mixed_colours.py](../hue_blending/mixed_colours.py): the same for the graphics card (GLSL), plus the Prismatic mode
 - [paint_mixer.py](../hue_blending/paint_mixer.py): the wet brush
@@ -177,6 +179,51 @@ Our values, per radius that the brush moves:
 
 With `exp`, a stroke looks the same however many touches it is cut into. Keep the same tip for about 1.5 radii before changing it, or the streaks of the bristles disappear. Shift each touch a little along the stroke at random (we use up to 0.1 radius), or evenly spaced touches leave a saw-tooth pattern along the edges.
 
+### One stroke, step by step
+
+Everything above, in the order it happens. `canvas` and `brush` hold the nine numbers of each pixel, how much they count, and the alpha: eleven numbers in all. The brush is a square of 256 by 256 points, from -1 to 1 in both directions. We built this again as a separate small program to be sure that nothing is missing, and it stirs circles in the same way.
+
+```
+pen down:
+    canvas = for each pixel: [take_apart(rgb), 1] * alpha * strength(rgb), alpha
+    worked = 0 everywhere
+    brush  = empty
+
+every 0.12 radius along the stroke, at centre:
+    d     = distance since the last touch, in radii
+    pick  = 1 - exp(-3 * d)                     1 for the first touch of a stroke
+    lay   = 1 - exp(-8 * d * force)             force: opacity and pen pressure, 0 to 1
+    reach = 1.6 * sqrt(d)                       in radii
+
+    # Load: for every point b of the brush
+    stirred = smoothstep(0.12, 0.38, worked at centre)
+    rate    = pick * mix(1, 0.06, stirred)
+    under   = canvas at centre + b * radius
+    around  = average of brush at 8 points around b, in turn at reach and at 0.6 * reach
+    held    = 0.2 * brush at b + 0.8 * around
+    held    = held * (1 - rate * under.alpha)                    makes room for what comes in
+    held    = held * (1 - lay / 60 * (1 - under.alpha))          over empty canvas it slowly runs out
+    new brush at b = held + under * rate
+
+    # Lay: for every canvas pixel under the tip
+    cover  = tip shape there, 0 to 1, * lay * selection
+    wet    = brush at that place
+    laid   = cover * wet.alpha
+    canvas = canvas * (1 - laid) + wet * cover
+    worked = worked + 0.16 * d * force * (laid / lay) * (1 - worked)
+
+to show or save, only where worked > 0:
+    rgb = put_together(nine numbers / how much they count), with the canvas alpha
+```
+
+Write the new brush and the new canvas into a second texture, and not into the one you are reading. `under` and `wet` are already multiplied by their alpha, so don't do it again.
+
+### What it should look like
+
+![One stroke, back and forth, and one, two, three and six circles over the edge between two colours, each with its greyscale version below](hue-blending-strokes.png)
+
+These are real strokes with a soft round tip, each without lifting the pen. One stroke drags a little colour along. After one circle the colours are still uneven, after three they are nearly one, and after six they are.
+
 ## What went wrong
 
 **Mixing on a painter's colour wheel.** This was our first big idea and the hardest to let go of. Put red, yellow and blue at equal distances on a wheel, average the positions, and yellow and blue meet at green. It works for a handful of pairs. But opposite colours are on opposite sides, and between them the hue is undefined, so tiny differences decide which way around it goes.
@@ -225,6 +272,52 @@ Skip this if you can change the code of your app. Krita gives plugins no way int
 
 **The shape of the chosen brush.** Plugins can't ask for that either. We let the real brush touch Krita's scratch pad out of sight, at five pressures and four times each, and use the picture of that as the tip.
 
+## Check your version
+
+Most of these are mistakes that we made ourselves. Each can be tested without looking at a picture, so they can be part of your automatic tests.
+
+| Check | What should come out |
+|---|---|
+| Mix a colour with itself | Exactly the same colour, for any colour |
+| The test values above | The same, to within one step out of 255 |
+| 10% `#e6d528` in `#1428d2` | `#1334d0`. You can hardly see it |
+| 10% `#1428d2` in `#e6d528` | `#9bcc37`. Clearly on its way to green |
+| The brightness of any mix | Never below the darkest colour in it. Test real brightness, and the black and white your app uses |
+| 1,000 steps from one colour to another | No sudden jump. Ours are 3 steps out of 255 or less |
+| 14 strokes over the same edge, each starting from the saved picture | Green and teal are still there, without a grey band |
+| Three circles over an edge, without lifting the pen | Nearly one colour all the way around |
+| The same stroke cut into more touches | Looks the same |
+| A stroke over half transparent paint | The edges don't get darker or lighter |
+| A stroke inside a selection | Not one pixel changes outside it |
+| Another tool chosen in the middle of a stroke | Each tool keeps its own brush |
+
+Use pure colours, such as `#0000ff` and `#ffff00`, as well as softer ones. Most lines and rims only show up beside pure ones.
+
+## Which number changes what
+
+| To get | Change | Ours |
+|---|---|---|
+| Dark colours that take over less, or more | The 2.5 in `strength`. At 0, all colours count the same | 2.5 |
+| Black and greys that take over less, or more | The 0.4 in `strength` | 0.4 |
+| Circles that mix sooner, and paint that is carried further | Less paint picked up: the 3 in `pick`. With 1.5, three circles were twice as even | 3 |
+| A softer stroke that leaves more of what was there | The 8 in `lay`, or the opacity | 8 |
+| Circles that keep their colours apart | The 0.06 in `rate`. At 1, nothing is stirred | 0.06 |
+| Stirring that begins sooner, or later | 0.12 and 0.38 in `stirred`. Too low, and a single stroke changes as well | 0.12, 0.38 |
+| Streaks from the bristles, or a smoother stroke | The 1.6 in `reach`. Less leaves more streaks | 1.6 |
+| A longer stroke over empty canvas | The 60 | 60 |
+| Other greens and teals | Choose new colours along the way, and fit `TO_GREEN` to them. Then make `WAY` from the result, as the two have to match | |
+
+Change one at a time, and go through the checks above each time.
+
+## Other situations
+
+We haven't tried these, so take them as advice and not as results.
+
+- **Layers that remember.** If your app can keep the nine numbers with the layer, a mix stays what it is made of from one stroke to the next. That costs more memory, so perhaps only for layers that are still wet.
+- **Wide colour screens**, such as Display P3. The formulas expect sRGB. The simplest way is to convert to sRGB and back, which loses the most vivid colours. To keep those, use the brightness weights of your colour space, and fit the green table again.
+- **More than 8 bits per colour** should need no change, as all the math is done in floating point.
+- **Little memory on the graphics card.** Work on a smaller square around the brush and move it along, or keep the picture at half size while a very large brush is moving.
+
 ## What it can't do
 
 - **It is not a simulation of pigments.** It bends colours to where people expect paint to go, and mixes stay lighter than they do with real paint. For real pigments, look into Kubelka-Munk and spectral mixing.
@@ -236,10 +329,10 @@ Skip this if you can change the code of your app. Krita gives plugins no way int
 
 We want this in as many painting apps as possible, so:
 
-- **The colour math is yours to use, in any app, free or paid.** That goes for [hue_blending.py](hue_blending.py) and for the formulas and values in this report. You don't have to ask, give credit or share your code. (The license is MIT No Attribution, at the end of that file.)
+- **The colour math is yours to use, in any app, free or paid.** That goes for [hue_blending.py](hue_blending.py) and for the formulas, values and step by step description in this report. You don't have to ask, give credit or share your code. (The license is MIT No Attribution, at the end of that file.)
 - **The code of the add-on**, with the wet brush and the shaders, is under the [GNU General Public License, version 3](../LICENSE). If you share an app that contains it, share the code of that app under the same license.
-- **The text and picture of this report** are under [Creative Commons Attribution-ShareAlike 4.0](LICENSE). Share and change them under the same license. You don't have to name anyone: we waive the attribution that this license asks for.
+- **The text and pictures of this report** are under [Creative Commons Attribution-ShareAlike 4.0](LICENSE). Share and change them under the same license. You don't have to name anyone: we waive the attribution that this license asks for.
 
-Start with [hue_blending.py](hue_blending.py) and match the test values. Then put it in a shader, and only then make the brush. If you find something better, please share it too.
+Start with [hue_blending.py](hue_blending.py) and match the test values. Then put it in a shader, and only then make the brush, with the step by step description and the checks beside it. If you find something better, please share it too.
 
 Thanks to Björn Ottosson, who gave Oklab to everyone. Hue Blending is not affiliated with Krita, Procreate or Moko.
